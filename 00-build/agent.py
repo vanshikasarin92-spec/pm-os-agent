@@ -137,8 +137,17 @@ def emit_deliverable(which: str, draft: str, *, accepted: bool,
               f"(for your review, nothing was posted)")
 
 
+def make_client() -> OpenAI:
+    """Model client. Set CORTEX_BASE_URL to use any OpenAI-compatible provider
+    (Cortex defaults to Claude via Anthropic's endpoint); leave it blank for OpenAI."""
+    base_url = os.environ.get("CORTEX_BASE_URL", "").strip()
+    if base_url:
+        return OpenAI(api_key=os.environ.get("ANTHROPIC_API_KEY"), base_url=base_url)
+    return OpenAI()
+
+
 def run(which: str = "happy") -> None:
-    client = OpenAI()
+    client = make_client()
     bounds = Bounds()
     task = tools.get_task(which)
     if "error" in task:
