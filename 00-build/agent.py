@@ -34,6 +34,7 @@ from openai import OpenAI
 
 import tools
 from critic import review
+from numeric_check import find_ungrounded_claims
 from prompts import CORTEX_SYSTEM
 
 try:  # load .env if python-dotenv is installed; harmless if it isn't
@@ -164,6 +165,7 @@ def run(which: str = "happy") -> None:
     source_log: list[str] = [task["body"]]
     revisions = 0
     last_draft = ""
+    prev_reasons: set[str] = set()  # Fix 3: detect a repeated, unresolved complaint
 
     for step in range(1, MAX_ITERATIONS + 1):
         if bounds.over_cap():
@@ -196,12 +198,21 @@ def run(which: str = "happy") -> None:
         last_draft = proposed
         print(f"\n[step {step}] PROPOSED OUTPUT:\n{proposed}")
 
-        banner("CRITIC, independent validation")
-        verdict = review(client, MODEL, proposed, "\n".join(source_log))
-        # Estimate critic spend too.
-        bounds.cost += (verdict["_usage"]["prompt"] * PRICE_IN
-                        + verdict["_usage"]["completion"] * PRICE_OUT) / 1_000_000
-        print(json.dumps({k: v for k, v in verdict.items() if k != "_usage"}, indent=2))
+        banner("DETERMINISTIC CHECK, numbers/dates grounded? (Fix 5, before paying for a critic call)")
+        ungrounded = find_ungrounded_claims(proposed, "\n".join(source_log))
+        if ungrounded:
+            verdict = {"verdict": "fail", "reasons": ungrounded, "_usage": None,
+                       "_source": "numeric_check (deterministic, $0, no critic call made)"}
+            print(json.dumps({"verdict": "fail", "reasons": ungrounded,
+                              "source": "numeric_check, critic not called"}, indent=2))
+        else:
+            print("nothing flagged; proceeding to the critic")
+            banner("CRITIC, independent validation")
+            verdict = review(client, MODEL, proposed, "\n".join(source_log))
+            # Estimate critic spend too.
+            bounds.cost += (verdict["_usage"]["prompt"] * PRICE_IN
+                            + verdict["_usage"]["completion"] * PRICE_OUT) / 1_000_000
+            print(json.dumps({k: v for k, v in verdict.items() if k != "_usage"}, indent=2))
 
         if verdict["verdict"] == "pass":
             banner(f"HITL CHECKPOINT, status update + any proposed stories queued for "
@@ -210,6 +221,20 @@ def run(which: str = "happy") -> None:
             emit_deliverable(which, proposed, accepted=True,
                              reason="validator passed", cost=bounds.cost)
             return
+
+        reasons_set = set(verdict["reasons"])
+        repeated = reasons_set & prev_reasons
+        if repeated:
+            reason = ("STUCK: the same validator complaint(s) came back unresolved "
+                      f"after a revision, stopping early instead of spending a second "
+                      f"identical try: {sorted(repeated)}")
+            banner(f"STUCK, same rule failed twice in a row (Fix 3) — not waiting for "
+                   f"the full revision cap. Halting and handing off to a human. "
+                   f"Run cost ≈ ${bounds.cost:.4f}")
+            emit_deliverable(which, last_draft, accepted=False,
+                             reason=reason, cost=bounds.cost)
+            return
+        prev_reasons = reasons_set
 
         if revisions >= MAX_REVISIONS:
             reason = f"STUCK: validator rejected {MAX_REVISIONS}x (revision cap) without resolving"
@@ -221,11 +246,13 @@ def run(which: str = "happy") -> None:
             return
 
         revisions += 1
-        print(f"\n-> critic rejected; revision {revisions}/{MAX_REVISIONS}")
+        print(f"\n-> rejected; revision {revisions}/{MAX_REVISIONS}")
         messages.append(msg)
+        # Fix 2: only the specific failed reasons, no restated draft, no commentary
+        # (CORTEX_SYSTEM now instructs "no preamble, corrected draft is the entire
+        # response" — this message is deliberately terse to match).
         messages.append({"role": "user", "content":
-                         "A validator rejected that for these reasons: "
-                         f"{verdict['reasons']}. Fix it or escalate."})
+                         f"Validator reasons: {verdict['reasons']}"})
 
     banner(f"STUCK, max iterations ({MAX_ITERATIONS}) reached without a proposed "
            f"output. Halting and handing off to a human. Run cost ≈ ${bounds.cost:.4f}")
