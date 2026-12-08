@@ -212,9 +212,10 @@ def run(which: str = "happy") -> None:
             return
 
         if revisions >= MAX_REVISIONS:
-            reason = f"validator rejected {MAX_REVISIONS}x (revision cap)"
-            banner(f"REVISION CAP hit ({MAX_REVISIONS}). Escalating to a human "
-                   f"instead of looping. Run cost ≈ ${bounds.cost:.4f}")
+            reason = f"STUCK: validator rejected {MAX_REVISIONS}x (revision cap) without resolving"
+            banner(f"STUCK, revision cap ({MAX_REVISIONS}) hit without a passing draft. "
+                   f"Halting and handing off to a human instead of looping. "
+                   f"Run cost ≈ ${bounds.cost:.4f}")
             emit_deliverable(which, last_draft, accepted=False,
                              reason=reason, cost=bounds.cost)
             return
@@ -226,8 +227,8 @@ def run(which: str = "happy") -> None:
                          "A validator rejected that for these reasons: "
                          f"{verdict['reasons']}. Fix it or escalate."})
 
-    banner(f"MAX ITERATIONS ({MAX_ITERATIONS}) reached without finishing. "
-           f"Escalating. Run cost ≈ ${bounds.cost:.4f}")
+    banner(f"STUCK, max iterations ({MAX_ITERATIONS}) reached without a proposed "
+           f"output. Halting and handing off to a human. Run cost ≈ ${bounds.cost:.4f}")
     emit_deliverable(which, last_draft, accepted=False,
                      reason=f"max iterations ({MAX_ITERATIONS}) reached",
                      cost=bounds.cost)
