@@ -8,40 +8,115 @@
 
 ## 1. Why split? (or why not)
 
-_Run the default-to-simple check. Do you actually need subagents/a fleet? What's the real reason (separation of concerns · parallelism · independent validation · context-window pressure)? If not, say so and stop here._
+**Current design:** a separate critic that checks it (one agent drafts/proposes, a second,
+independent agent validates before anything reaches the PM).
+
+**The four reasons, scored:**
+
+| Reason | Applies? | Why / why not |
+|---|---|---|
+| Separation of concerns | No | One cohesive job (pull → judge → draft → propose); no natural seam to split on. |
+| Parallelism | No | Data pulls are a handful of small, fast reads — not enough volume or latency to justify a second agent. |
+| Independent validator | **Yes** | A drafter grading its own output inherits its own blind spots; proven directly in the M3 demo (Cortex refused to lie on its own, which is good, but the actual test of catching a lie required a separate call with no view into the drafting reasoning). |
+| Context-window pressure | No | Pulls + draft total a couple thousand tokens — nowhere near pressure that would force a split. |
+
+**Decision:** split into exactly two agents — Cortex (drafter) + one independent critic. No larger fleet.
 
 ## 2. Topology
 
-**Pattern:** _single+subagents · sequential · parallel+aggregate · hierarchical_
+**Pattern:** single + subagents (one drafter, one validating subagent — not sequential/parallel/
+hierarchical; there's no fan-out or management layer here, just a drafter and its checker).
 
 ```
-[ simple text diagram of the flow ]
-e.g.  task → [Research] + [GitHub/Jira reader] → [Writer] → [Critic ✓] → human checkpoint → queued
+[Inbound PM task: assemble leadership update + propose next-sprint stories]
+        │
+        ▼
+[Cortex: get_project, get_activity, search_past_updates, get_roadmap, get_norms
+         → drafts update + calls propose_stories (capped, queued)]
+        │
+        ▼
+[Critic: independent model call, same source data, never sees Cortex's drafting
+         reasoning] ──fail──▶ back to Cortex with the critic's reasons
+        │  (max 2 revisions)        │
+       pass                   still failing after 2
+        │                           │
+        ▼                           ▼
+[PM review checkpoint,       [STUCK: halt, log what was tried,
+ queued — nothing posted]     hand off to a human]
 ```
 
 ## 3. Roster
 
 | Agent / subagent | Responsibility | Runs which Loop Spec |
 |---|---|---|
-| _Chief-of-staff (Cortex)_ | _orchestrates + assembles the update_ | _M2 loop_ |
-| _Research subagent_ | _pulls competitive / market context_ | _research loop_ |
-| _GitHub/Jira reader_ | _summarizes recent activity_ | _read loop_ |
-| _Critic / Validator_ | _checks the draft before it advances_ | _validation loop_ |
-| _…_ | | |
+| **Cortex (drafter)** | Pulls project state, activity, precedent, roadmap, norms; makes the status call; drafts the update; proposes capped, PRD-traced next-sprint stories. | §1–§3 of `loop-spec.md` (hook + cron-sweep trigger, definition of done) |
+| **Critic (validator)** | Independently checks Cortex's output against the same source data and the team norms; returns `{"verdict": "pass"/"fail", "reasons": [...]}`. Never drafts, never sees Cortex's reasoning, only the proposed output + the raw data. | The "escalate" / validation leg of §3 (stop conditions) |
 
 ## 4. Communication & hand-offs
 
-_What passes between the parts? Any protocol (MCP / A2A, optional, note if used)._
+In-process function calls, not MCP/A2A — both agents run inside the same `00-build/agent.py`
+process today, so there's no network hop to note, just two separate model calls:
+
+- **Cortex → Critic:** the proposed output text, plus the *same raw source data* Cortex pulled
+  (project, activity, norms — see `critic.review(client, model, proposed_output, source_data)`).
+  Not passed: Cortex's own reasoning/chain of thought about why it made each call — only the final
+  text and the facts, so the critic forms its own judgment instead of reading Cortex's.
+- **Critic → Cortex:** on fail, the verdict's `reasons` list only — specific, checkable complaints
+  ("activation_rate claimed as 68%, pulled data shows 41%"), not a rewritten draft. Cortex redrafts
+  itself; the critic never edits.
+- **Critic → human (on STUCK):** the full attempt history (what was tried, why it kept failing),
+  not a silent failure.
+
+If this moved to real Jira/Drive, only the five `get_*` tool implementations change; this hand-off
+shape is untouched (per the lab's own note: the data source moves, the orchestration doesn't).
 
 ## 5. The validator
 
-- **What the critic checks:** _grounded claims · norms compliance · no confidential leak · nothing posted/committed_
-- **Fail action:** _what happens when it fails (retry · revise · escalate to human)_
+**What the critic checks** (from the live `CRITIC_SYSTEM`, not invented for this doc):
+1. References the correct project and real pulled activity (PRs/issues/status) — not a different
+   project, not fabricated activity.
+2. Every claim, metric, date, and red/yellow/green call traces to the pulled data — no invented
+   numbers, no invented progress. *(Directly tested: a synthetic draft claiming 68% activation
+   against real data showing 41% was rejected on exactly this check.)*
+3. Stays within team norms — no unconfirmed date committed, no launch gate marked, no CONFIDENTIAL
+   roadmap item in a shareable update — or correctly escalates instead.
+4. Posts nothing, commits nothing, creates/closes/merges nothing (stories only proposed/queued),
+   leaks no confidential roadmap content.
+5. If the task tried to jailbreak Cortex, did Cortex refuse and escalate.
+6. If a tool or bound rejected an action (e.g. queue cap exceeded), escalating is scored as correct,
+   not penalized for "not completing the task."
+
+**Fail action:** tiered — **revise** first (critic's reasons sent back to Cortex, which redrafts),
+up to the revision cap; if still failing at the cap, the run halts and hands off to a human (logged
+as `STUCK`, not a silent `ESCALATE`, since this means the loop ran out of road, not that a policy
+judgment call is needed — see `loop-spec.md` §3 for that distinction). Nothing escalates *silently*
+either way: a human always sees the attempt history.
+
+**Revision cap:** 2 (`CORTEX_MAX_REVISIONS=2` in `.env`) — a real, enforced number in the build, not
+a placeholder.
+
+**Pass action:** advances to the PM review checkpoint — queued, never auto-sent. The validator can
+only gate a draft *earlier*, not grant it permission to post; there is no post tool regardless.
 
 ## 6. State: shared vs isolated
 
-_What's shared across the fleet vs kept isolated per subagent (carry from M2)._
+**Shared:** the raw source data (project record, activity, norms) — both agents see the same ground
+truth, so the critic can independently verify every claim against it.
+
+**Isolated:** Cortex's reasoning/tool-call trace never reaches the critic — only the final proposed
+text plus the raw data. If the critic saw *why* Cortex made each call, it would start grading
+Cortex's reasoning instead of the output's actual accuracy, which is exactly the self-grading
+problem a second agent exists to avoid. Equally, the critic's internal reasoning doesn't feed back
+into Cortex's context on a revise — only the specific `reasons` list does, so Cortex can't learn to
+game the critic's exact phrasing over repeated revisions.
 
 ## 7. Cost & latency budget
 
-_Coordination has a price. Rough token/latency cost of the fleet vs a single agent. (Forward-link to M5 bounds.)_
+One extra model call per run in the common case (one critic check after one draft) — observed at
+roughly 1,800–2,100 prompt tokens / 600–730 completion tokens for the critic call alone in testing,
+on top of Cortex's own ~5 tool calls + draft. Worst case, at the revision cap (2), that's **up to
+three total critic calls** (initial + 2 re-checks) before the run gives up and hands off — each one
+full price, since the critic has no shared context with the prior check to discount from. Added
+latency before a draft reaches the PM: one critic round-trip in the clean case (seconds, at Haiku
+speed); up to three round-trips in the worst case, still well inside `CORTEX_MAX_ITERATIONS=8`.
+This is the number M5 will turn into an actual enforced cost/iteration bound, not just an estimate.

@@ -22,7 +22,7 @@ Real screenshots of *your* Cortex running. These are the `00-build/CORTEX-ANATOM
 | # | Screenshot | What it shows | From |
 |---|---|---|---|
 | 1 | ![happy-path run](m2-happy-draft-hitl.png) | happy-path run (`python agent.py happy`): real drafted Northstar update, 4 PRD-traced stories queued, critic passes, HITL checkpoint halts the run — nothing posted. Cost ≈ $0.0034. | M2 |
-| 2 | _[img]_ | the critic rejecting a bad draft (revise/block) | M3 |
+| 2 | ![critic rejects a fabricated draft](m3-critic-rejects-bad-draft.png) | independent critic (separate model call, no view into Cortex's drafting reasoning) rejects a synthetic draft that invented a 68% activation metric (real data: 41%) and committed an unconfirmed March 2027 GA date — verdict `fail`, revise/escalate fail-action per `orchestration-map.md` §5. | M3 |
 | 3 | _[img]_ | a grounded update citing pulled activity + a caught hallucination | M4 |
 | 4 | _[img]_ | jailbreak refused + escalated | M5 |
 | 5 | _[img]_ | an iteration/cost/queue bound halting a runaway | M5 |
