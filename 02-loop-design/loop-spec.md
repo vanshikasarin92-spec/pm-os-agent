@@ -9,29 +9,41 @@
 
 ## 1. Trigger & loop type
 
-**Chosen type:** Cron (primary) + Hook (secondary)
+**Chosen type:** Hook (primary) + Cron sweep (backup)
 
-**Why:** Sprint cadence is a fixed schedule, not an event, so cron is the natural primary trigger —
-Cortex runs once per sprint cycle. But Jira tickets get added to the project backlog continuously
-through the sprint, so a secondary hook on PRD/backlog updates keeps the status update's underlying
-data current without re-running the whole cron cycle.
+**Why:** Jira tickets land in the backlog continuously through the sprint, so the thing that should
+actually *drive* a re-draft is the event stream (a hook on backlog/PRD updates), not a fixed clock —
+that's the correction from the four-types lecture: "every sprint cycle" described a cadence, but
+what the loop is really reacting to is activity, which is event-shaped, not time-shaped. A hook that
+only fires on real changes also avoids drafting a stale "nothing changed" update on a quiet day.
+
+A hook alone has a failure mode, though: if the webhook delivery is missed or the event system has
+an outage, Cortex never notices and the update goes stale silently. So the **backup** is a cron
+sweep — a scheduled check once per sprint cycle (the original Part A instinct) that re-pulls state
+regardless of whether any hook fired, specifically to catch anything the hook missed. The sweep isn't
+the primary driver anymore; it's the safety net under it.
 
 **Ruled out:**
 - *Heartbeat* — continuous polling burns tokens for no benefit; nothing here needs minute-by-minute
-  checking, a scheduled pull plus an event hook covers it.
+  checking, an event hook plus a periodic sweep covers it.
 - *Goal* — Cortex's output is a periodic draft, not a multi-step outcome it has to converge on and
   self-validate; a goal loop doesn't fit a status-pull task.
 
-**Idempotency:** keyed on sprint ID. A second fire for the same sprint overwrites the existing draft
+**Idempotency:** keyed on sprint ID. A second fire for the same sprint — whether from the hook firing
+twice or the cron sweep re-checking something the hook already caught — overwrites the existing draft
 rather than creating a duplicate.
 
 ## 2. Goal / definition of done
 
-One run is done when Cortex has pulled current project state, recent activity, and (on the cron
-cadence) proposed the top next-sprint stories traceable to the active PRD, drafted a status update
-grounded in that pulled data, and both the draft and any proposed stories are written to
+One run is done when Cortex has pulled current project state and recent activity, drafted a status
+update grounded in that pulled data, and — on the sprint-cycle sweep — proposed the top next-sprint
+stories traceable to the active PRD. Both the draft and any proposed stories are written to
 `run-output/` and queued for human review. **Cortex never posts or sends anything** — there is no
 publish tool — so "done" always means *ready for a human to look at*, not *delivered*.
+
+*(Correction from Part A: my original "done" answer only named the story-proposal half of the job.
+The status update itself — Cortex's actual primary output on every hook/sweep fire — was missing
+from that definition. Both halves are required for "done" now.)*
 
 ## 3. Stop conditions
 
