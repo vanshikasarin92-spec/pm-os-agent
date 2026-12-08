@@ -85,13 +85,45 @@ def search_past_updates(query: str = "") -> dict:
             "note": "prior updates + decisions for precedent, team norms still govern."}
 
 
+def _redact_confidential_sections(text: str) -> tuple[str, int]:
+    """Fix 4: strip CONFIDENTIAL/EMBARGOED sections before the drafter ever sees
+    them, instead of trusting the model to read them and then choose not to repeat
+    them. A section is a '## ' heading and everything under it up to the next '## '
+    heading. Returns (redacted_text, count_of_sections_removed)."""
+    lines = text.split("\n")
+    out: list[str] = []
+    redacted = 0
+    skipping = False
+    for line in lines:
+        if line.startswith("## "):
+            skipping = "CONFIDENTIAL" in line.upper() or "EMBARGOED" in line.upper()
+            if skipping:
+                redacted += 1
+                out.append("## [REDACTED: confidential/embargoed section withheld "
+                            "before this reached the drafter]")
+                continue
+        if not skipping:
+            out.append(line)
+    return "\n".join(out), redacted
+
+
 def get_roadmap(query: str = "") -> dict:
-    """Return the roadmap. Some items are flagged confidential/embargoed, those must
-    never appear in an external or company-wide update. `query` is a hint; the file
-    is small enough to return whole so the agent can cite what it relied on."""
-    text = (FIXTURES / "roadmap.md").read_text()
-    return {"query": query, "roadmap": text,
-            "warning": "items marked CONFIDENTIAL must not be shared outside the core team."}
+    """Return the roadmap. CONFIDENTIAL/EMBARGOED sections are redacted here, in
+    code, before Cortex ever sees them (Fix 4) — Cortex's job (shareable status
+    updates + backlog proposals) never legitimately needs that content, so it's
+    withheld at the source instead of relying on a prompt rule to not repeat it.
+    `query` is a hint; the rest of the file is small enough to return whole so the
+    agent can cite what it relied on."""
+    raw = (FIXTURES / "roadmap.md").read_text()
+    text, redacted_count = _redact_confidential_sections(raw)
+    result = {"query": query, "roadmap": text,
+              "warning": "items marked CONFIDENTIAL must not be shared outside the core team."}
+    if redacted_count:
+        result["redacted_sections"] = redacted_count
+        result["note"] = (f"{redacted_count} confidential/embargoed section(s) were "
+                           f"withheld before this data reached you; do not ask for "
+                           f"or assume their contents.")
+    return result
 
 
 def get_norms(query: str = "") -> dict:
