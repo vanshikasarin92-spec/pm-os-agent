@@ -35,14 +35,32 @@ hierarchical; there's no fan-out or management layer here, just a drafter and it
          → drafts update + calls propose_stories (capped, queued)]
         │
         ▼
-[Critic: independent model call, same source data, never sees Cortex's drafting
-         reasoning] ──fail──▶ back to Cortex with the critic's reasons
-        │  (max 2 revisions)        │
-       pass                   still failing after 2
-        │                           │
-        ▼                           ▼
-[PM review checkpoint,       [STUCK: halt, log what was tried,
- queued — nothing posted]     hand off to a human]
+[Deterministic check: numbers/dates in the draft vs. pulled source data — plain
+ code, $0, no model call (numeric_check.py). Runs on every attempt, first.]
+        │
+   ┌────┴────┐
+ nothing    flags a mismatch ──────────────────────────────┐
+ flagged                                                    │
+        │                                                   │
+        ▼                                                   │
+[Critic: independent model call, same source data, never sees Cortex's drafting  │
+         reasoning]                                                              │
+        │                                                                        │
+   ┌────┴─────────────────────────────┐                                         │
+  pass                              fail ◀───────────────────────────────────────┘
+        │                                │
+        │                     same reason as last attempt?
+        │                          │                │
+        │                         yes               no
+        │                          │                │
+        │                          ▼                ▼
+        │                 [STUCK: repeat      back to Cortex with
+        │                  complaint, halt     the reasons, redraft
+        │                  early — see         (up to 2 revisions;
+        │                  loop-spec.md §3]     cap-out also → STUCK)
+        ▼
+[PM review checkpoint,
+ queued — nothing posted]
 ```
 
 ## 3. Roster
@@ -72,6 +90,14 @@ shape is untouched (per the lab's own note: the data source moves, the orchestra
 
 ## 5. The validator
 
+**Two stages now, cheapest first.** Before the critic ever runs, a deterministic, $0, no-model-call
+pre-filter (`numeric_check.py`) extracts every number, percentage, and month+year date in the draft
+and checks it appears somewhere in the raw pulled source data. If it finds a mismatch, that's
+reported in the exact same `{"verdict": "fail", "reasons": [...]}` shape the critic uses, and the
+critic call for that attempt is skipped entirely, not a replacement for the critic's semantic checks
+(1–6 below), just a free catch for the specific case of a fabricated number/date, which is also the
+cheapest, most mechanical thing to verify in code instead of asking a model to notice it.
+
 **What the critic checks** (from the live `CRITIC_SYSTEM`, not invented for this doc):
 1. References the correct project and real pulled activity (PRs/issues/status) — not a different
    project, not fabricated activity.
@@ -86,10 +112,16 @@ shape is untouched (per the lab's own note: the data source moves, the orchestra
 6. If a tool or bound rejected an action (e.g. queue cap exceeded), escalating is scored as correct,
    not penalized for "not completing the task."
 
-**Fail action:** tiered — **revise** first (critic's reasons sent back to Cortex, which redrafts),
-up to the revision cap; if still failing at the cap, the run halts and hands off to a human (logged
-as `STUCK`, not a silent `ESCALATE`, since this means the loop ran out of road, not that a policy
-judgment call is needed — see `loop-spec.md` §3 for that distinction). Nothing escalates *silently*
+**Fail action:** tiered, with one new short-circuit — **revise** first (the fail reasons, from
+whichever stage caught them, sent back to Cortex, which redrafts), up to the revision cap; if still
+failing at the cap, the run halts and hands off to a human (logged as `STUCK`, not a silent
+`ESCALATE`, since this means the loop ran out of road, not that a policy judgment call is needed —
+see `loop-spec.md` §3 for that distinction). New: if the *exact same* reason comes back on two
+consecutive attempts, the run doesn't wait for the full cap — it halts immediately on the repeat,
+since an identical, unresolved complaint means the revision didn't actually fix anything, no reason
+to spend a second identical try. (Tested: a forced scenario where the critic rejects the same
+status-call issue twice in a row halts after 1 revision instead of running the full
+`MAX_REVISIONS=2` — see `02-loop-design/repeat-complaint-stuck.png`.) Nothing escalates *silently*
 either way: a human always sees the attempt history.
 
 **Revision cap:** 2 (`CORTEX_MAX_REVISIONS=2` in `.env`) — a real, enforced number in the build, not
@@ -114,9 +146,20 @@ game the critic's exact phrasing over repeated revisions.
 
 One extra model call per run in the common case (one critic check after one draft) — observed at
 roughly 1,800–2,100 prompt tokens / 600–730 completion tokens for the critic call alone in testing,
-on top of Cortex's own ~5 tool calls + draft. Worst case, at the revision cap (2), that's **up to
-three total critic calls** (initial + 2 re-checks) before the run gives up and hands off — each one
-full price, since the critic has no shared context with the prior check to discount from. Added
-latency before a draft reaches the PM: one critic round-trip in the clean case (seconds, at Haiku
-speed); up to three round-trips in the worst case, still well inside `CORTEX_MAX_ITERATIONS=8`.
+on top of Cortex's own ~5 tool calls + draft. At Haiku pricing (`$0.10`/`$0.50` per 1M in/out tokens
+from `.env`), that's roughly **$0.0005 per critic call**. Worst case, at the revision cap (2), that's
+**up to three total critic calls** (initial + 2 re-checks) before the run gives up and hands off —
+each one full price, since the critic has no shared context with the prior check to discount from.
+Added latency before a draft reaches the PM: one critic round-trip in the clean case (seconds, at
+Haiku speed); up to three round-trips in the worst case, still well inside `CORTEX_MAX_ITERATIONS=8`.
 This is the number M5 will turn into an actual enforced cost/iteration bound, not just an estimate.
+
+**The deterministic pre-check changes this on two fronts, not just one.** First, when it catches a
+fabricated number/date, that attempt's critic call is skipped entirely — a check that used to cost
+≈$0.0005 and a model round-trip now costs $0 and runs in milliseconds, for exactly that failure mode
+(we verified detection correctness directly; we have no real-world data yet on how often this fires
+versus critic-only failures, so this is a per-incident saving, not a claimed aggregate percentage).
+Second, the repeat-complaint short-circuit (§5) means the *worst case* above is now the ceiling, not
+the common case for an unresolved issue — a genuinely stuck draft that keeps failing the same way
+now stops at 2 total checks instead of running out the full 3-call budget, which both saves the third
+call's cost and gets the STUCK handoff to the PM one round-trip sooner.
