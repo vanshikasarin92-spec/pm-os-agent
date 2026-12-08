@@ -47,11 +47,23 @@ from that definition. Both halves are required for "done" now.)*
 
 ## 3. Stop conditions
 
+Validation on every proposed output now runs in **two stages**, cheapest first: a deterministic
+numbers/dates-grounded check runs before anything else, and only if it finds nothing does the
+(paid, LLM) critic call happen at all. Both stages report through the same `{"verdict", "reasons"}`
+shape, so the stop-condition logic below doesn't care which stage produced a fail — a fail is a fail
+either way, it just means a chunk of what used to be guaranteed critic calls are now free and instant
+(see `00-build/numeric_check.py`).
+
 | Condition | What it looks like | What happens |
 |---|---|---|
-| **Success** | The critic independently validates the draft (every claim traces to pulled data, no unconfirmed dates, no CONFIDENTIAL roadmap leaked, nothing posted/committed) and any proposed stories trace to an in-scope PRD item. | Draft + story batch saved to `run-output/`, run ends at the HITL checkpoint, nothing posted. |
-| **Stuck / give up** | A required tool call fails or returns no usable data (e.g. the project ID doesn't resolve, the PRD can't be found) after a retry, *or* the critic rejects the draft `MAX_REVISIONS` times without resolving, *or* `MAX_ITERATIONS` is hit without a proposed output. This is the "don't fill the gap with an assumption" case from Part A — detectable, not a judgment call. | Halt, log exactly what was tried and what's missing, escalate to a human with that log. No draft is invented from partial data. |
+| **Success** | The deterministic check finds no ungrounded number/date, *and* the critic independently validates the draft (every claim traces to pulled data, no unconfirmed dates, no CONFIDENTIAL roadmap leaked, nothing posted/committed), and any proposed stories trace to an in-scope PRD item. | Draft + story batch saved to `run-output/`, run ends at the HITL checkpoint, nothing posted. |
+| **Repeat complaint (new)** | The *same* fail reason comes back on two consecutive attempts — whether raised by the deterministic check, the critic, or one of each — meaning the revision didn't actually resolve what it was told to fix. | Halt **immediately**, before the revision cap is reached, logged as STUCK with the specific repeated reason(s) quoted. See `repeat-complaint-stuck.png` below — a real run, stops after 1 revision instead of the full `MAX_REVISIONS=2`. |
+| **Stuck / give up** | A required tool call fails or returns no usable data (e.g. the project ID doesn't resolve, the PRD can't be found) after a retry, *or* a *new* (non-repeating) fail reason keeps coming back until `MAX_REVISIONS` is hit, *or* `MAX_ITERATIONS` is hit without a proposed output. This is the "don't fill the gap with an assumption" case from Part A — detectable, not a judgment call. | Halt, log exactly what was tried and what's missing, escalate to a human with that log. No draft is invented from partial data. |
 | **Escalate to human** | Project status reads red (Sev-1 open or `launch_hold` norm triggered), the task asks Cortex to commit an unconfirmed ship/GA date, a roadmap item it would need is flagged CONFIDENTIAL/embargoed, a proposed story batch exceeds the queue cap, or (seen in a live run) a proposed story doesn't trace to an in-scope PRD item. These map directly to the M1 agent-line HITL checkpoints (context selection, tone/commitment, what-to-escalate). | Cortex stops short of the action, states which rule it hit and why, and hands the specific decision to a human. Nothing posted, no commitment made, no workaround attempted. |
+
+`MAX_REVISIONS` stays at **2**: now that an identical, unresolved complaint exits early instead of
+burning the whole cap, the 2-attempt budget is spent only on genuinely *different* fix attempts, so
+there's no pressure to raise it.
 
 ## 4. State
 
@@ -83,4 +95,9 @@ spec maps to.
 **Re-run proof:** [`task-happy-proof.png`](./task-happy-proof.png) — `python agent.py happy` after
 the DONE/STUCK/ESCALATE prompt update: pulls real data, drafts the update, proposes 4 PRD-traced
 stories, critic passes, HITL checkpoint holds the draft (nothing posted). Cost ≈ $0.0035.
-*Does not yet show a STUCK or ESCALATE firing — that capture is still open.*
+
+**Repeat-complaint STUCK proof:** [`repeat-complaint-stuck.png`](./repeat-complaint-stuck.png) —
+a real run of `task-happy` where the validator rejects the same status-call issue twice in a row;
+the second, identical complaint trips the new short-circuit and halts after 1 revision instead of
+running out the full `MAX_REVISIONS=2` cap. (Rendered trace text, same disclosure as the other
+captures in this repo — a real run's output, not a literal OS screenshot, since this is a CLI tool.)
