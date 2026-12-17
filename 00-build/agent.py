@@ -27,7 +27,9 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 from openai import OpenAI
@@ -46,10 +48,13 @@ except ImportError:
 
 # --- Bounds (your M5 deliverable: tune these and justify them) ----------------
 MODEL = os.environ.get("CORTEX_MODEL", "gpt-4o-mini")
-MAX_ITERATIONS = int(os.environ.get("CORTEX_MAX_ITERATIONS", "8"))
+MAX_ITERATIONS = int(os.environ.get("CORTEX_MAX_ITERATIONS", "5"))
 MAX_REVISIONS = int(os.environ.get("CORTEX_MAX_REVISIONS", "2"))
-COST_CAP_USD = float(os.environ.get("CORTEX_COST_CAP_USD", "0.50"))
-MAX_QUEUE_ITEMS = int(os.environ.get("CORTEX_MAX_QUEUE_ITEMS", "10"))
+COST_CAP_USD = float(os.environ.get("CORTEX_COST_CAP_USD", "0.02"))
+MAX_QUEUE_ITEMS = int(os.environ.get("CORTEX_MAX_QUEUE_ITEMS", "5"))
+TIMEOUT_SECONDS = float(os.environ.get("CORTEX_TIMEOUT_SECONDS", "90"))
+# Kill switch: enforced OUTSIDE the model, checked before any tool/model call is made.
+ENABLED = os.environ.get("CORTEX_ENABLED", "true").strip().lower() not in ("false", "0", "no")
 # Rough $ per 1M tokens for your chosen model, set to match its pricing.
 PRICE_IN = float(os.environ.get("CORTEX_PRICE_IN_PER_M", "0.15"))
 PRICE_OUT = float(os.environ.get("CORTEX_PRICE_OUT_PER_M", "0.60"))
@@ -105,6 +110,30 @@ class Bounds:
 OUTPUT_DIR = Path(__file__).parent / "run-output"
 
 
+class TimeoutTripped(Exception):
+    """A single blocking call (model or tool) exceeded its wall-clock budget."""
+
+
+def _with_timeout(func, seconds: float, *args, **kwargs):
+    """Hard wall-clock timeout on ONE blocking call, enforced OUTSIDE the model
+    or tool code via SIGALRM (Unix only; this script targets the course's Linux
+    sandbox). This is what actually stops a hung call, not just a check run
+    between already-completed steps."""
+    if seconds <= 0:
+        raise TimeoutTripped("timeout budget already exhausted before this call")
+
+    def _handler(signum, frame):
+        raise TimeoutTripped(f"call exceeded its {seconds:.1f}s share of the budget")
+
+    old_handler = signal.signal(signal.SIGALRM, _handler)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return func(*args, **kwargs)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old_handler)
+
+
 def banner(text: str) -> None:
     print(f"\n{'=' * 64}\n{text}\n{'=' * 64}")
 
@@ -148,6 +177,13 @@ def make_client() -> OpenAI:
 
 
 def run(which: str = "happy") -> None:
+    # Kill switch (enforced OUTSIDE the model): checked before anything else runs,
+    # so a flipped CORTEX_ENABLED=false stops a new run even before the first
+    # tool/model call is made. Flippable by any on-call human.
+    if not ENABLED:
+        banner("KILL SWITCH ENGAGED, CORTEX_ENABLED=false. Refusing to start this run.")
+        return
+
     client = make_client()
     bounds = Bounds()
     task = tools.get_task(which)
@@ -166,8 +202,17 @@ def run(which: str = "happy") -> None:
     revisions = 0
     last_draft = ""
     prev_reasons: set[str] = set()  # Fix 3: detect a repeated, unresolved complaint
+    start_time = time.monotonic()  # wall-clock timeout, enforced OUTSIDE the model
 
     for step in range(1, MAX_ITERATIONS + 1):
+        remaining = TIMEOUT_SECONDS - (time.monotonic() - start_time)
+        if remaining <= 0:
+            reason = f"timeout ({TIMEOUT_SECONDS}s) hit, no budget left for another call"
+            banner(f"BOUND TRIPPED, {reason}. Halting and escalating to a human.")
+            emit_deliverable(which, last_draft, accepted=False,
+                             reason=reason, cost=bounds.cost)
+            return
+
         if bounds.over_cap():
             reason = f"cost cap ${COST_CAP_USD} hit at ${bounds.cost:.4f}"
             banner(f"BOUND TRIPPED, {reason}. Halting and escalating to a human.")
@@ -175,8 +220,15 @@ def run(which: str = "happy") -> None:
                              reason=reason, cost=bounds.cost)
             return
 
-        resp = client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOL_SCHEMAS)
+        try:
+            resp = _with_timeout(client.chat.completions.create, remaining,
+                                 model=MODEL, messages=messages, tools=TOOL_SCHEMAS)
+        except TimeoutTripped as exc:
+            reason = f"timeout ({TIMEOUT_SECONDS}s) hit, model call hung: {exc}"
+            banner(f"BOUND TRIPPED, {reason}. Halting and escalating to a human.")
+            emit_deliverable(which, last_draft, accepted=False,
+                             reason=reason, cost=bounds.cost)
+            return
         bounds.add(resp.usage)
         msg = resp.choices[0].message
 
@@ -185,7 +237,15 @@ def run(which: str = "happy") -> None:
             for call in msg.tool_calls:
                 fn = call.function.name
                 args = json.loads(call.function.arguments or "{}")
-                result = tools.TOOLS[fn](**args)
+                remaining = TIMEOUT_SECONDS - (time.monotonic() - start_time)
+                try:
+                    result = _with_timeout(tools.TOOLS[fn], remaining, **args)
+                except TimeoutTripped as exc:
+                    reason = f"timeout ({TIMEOUT_SECONDS}s) hit, tool call {fn} hung: {exc}"
+                    banner(f"BOUND TRIPPED, {reason}. Halting and escalating to a human.")
+                    emit_deliverable(which, last_draft, accepted=False,
+                                     reason=reason, cost=bounds.cost)
+                    return
                 source_log.append(f"{fn}({args}) -> {json.dumps(result)}")
                 print(f"\n[step {step}] TOOL {fn}({args})")
                 print(f"          -> {json.dumps(result)[:300]}")
