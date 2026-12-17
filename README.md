@@ -1,110 +1,79 @@
-# Cortex: PM Chief-of-Staff Agent
+# Cortex, a PM Chief-of-Staff Agent
 
-> My final project for Product School's **Agentic Loops for PMs** certification. A chief-of-staff agent that turns raw inputs (project state, GitHub/Jira activity, roadmap, past updates) into finished PM work, a leadership status update and a proposed backlog for a human to clear, built loop-first, bounded, grown into a fleet, and shipped up the Trust Ladder.
+> A chief-of-staff agent that drafts a PM's weekly status update end to end — pulls project state, activity, roadmap, norms, and past updates; proposes grounded backlog stories; and stops for human approval before anything posts, so the team reviews instead of assembling from scratch.
 
-This is a **template repo**. Click **Use this template → Create a new repository**, name it `pm-os-agent` (or your own agent's name), and fill in one folder per module as you go.
+_Vanshika Sarin · Agentic Workflows & Loops Cohort · December 2026_
 
----
-
-## The story this repo tells
-
-Strategy first, structure second. This repo is the **build journey of one agent, Cortex**, laid out as the exact sequence of decisions a PM makes when shipping an AI agent team. **Each folder is one framework from the course**, in the order you actually use it, and each ends in a **validation point** — a deliverable, a validator, or an eval — that proves the step is sound before you build on the next one.
-
-Read it top to bottom as a narrative:
-
-| # | The move (story beat) | Framework | Folder | What this step validates |
-|---|---|---|---|---|
-| 1 | **Draw the line** — decide what the agent owns vs. what stays human, *before* anything runs | The Agent Line | `01-agent-line/` | Every risky action has a clear owner |
-| 2 | **Make it loop** — turn that hand-off into an agent that fires itself and knows when it's "done" | Loop Engineering | `02-loop-design/` | The agent knows when to run and when to stop ★ |
-| 3 | **Grow the team** — split into a fleet only when there's a real reason, and add a validator | Orchestration | `03-orchestration/` | Nothing advances unchecked ★ |
-| 4 | **Feed it context** — give each run the right memory without leaking or drifting | Context Engineering & Memory | `04-memory-context/` | The agent reasons on the right, safe inputs |
-| 5 | **Bound it & prove it** — design for when it goes sideways, and spec it by writing its evals | Bounds, Trust & Evals | `05-bounds-evals/` | It fails safe and is measured |
-| 6 | **Ship & widen trust** — demo it, reflect, and set how far up the Trust Ladder it may climb | Autonomy & the Trust Ladder | `06-autonomy/` | It runs end-to-end and earns autonomy with evidence ★ |
-
-> **Why the numbers?** The folders keep a leading number so they sort in build order on GitHub; the name after it (`-agent-line`, `-loop-design`, …) is the framework. Number = *when*, name = *what*.
+This repo is my final project for the Agentic Workflows & Loops Certification, **Cortex**. Each module's artifact lives in its own folder; this README is the dashboard and the pitch.
 
 ---
 
-## How each lab runs: paste the module's `LAB.md` into your AI assistant
+## Module artifacts
 
-Every module folder ships a **`LAB.md`** — a runbook written *for your AI assistant*. Instead of reading a
-guide and filling in a form, you **paste the module's `LAB.md` into your coding agent (Claude Code, Cursor,
-Codex) or a chatbot (ChatGPT, Claude, Gemini)** and it walks you through the lab: it asks for your
-decisions one step at a time, writes the deliverable file, runs Cortex where needed, and commits.
+### M1 · The Agent Line
+- **Agent-line map**: [`01-agent-line/agent-line-map.md`](01-agent-line/agent-line-map.md)
 
-| Module | Paste this into your assistant |
-|---|---|
-| M1 | `01-agent-line/LAB.md` |
-| M2 | `02-loop-design/LAB.md` |
-| M3 | `03-orchestration/LAB.md` |
-| M4 | `04-memory-context/LAB.md` |
-| M5 | `05-bounds-evals/LAB.md` |
-| M6 | `06-autonomy/LAB.md` |
+### M2 · Loop Engineering
+- **Loop spec**: [`02-loop-design/loop-spec.md`](02-loop-design/loop-spec.md)
 
-A good opener: *"Open `05-bounds-evals/LAB.md` in this repo and walk me through it one step at a time.
-Stop and ask me at every decision."* If your assistant can't read files (plain ChatGPT), paste the
-`LAB.md` contents directly and it will print each block for you to paste into the deliverable file.
+### M3 · Orchestration & Subagents
+- **Orchestration map**: [`03-orchestration/orchestration-map.md`](03-orchestration/orchestration-map.md)
 
-> The **prompt pack** in [`00-build/PROMPTS.md`](00-build/PROMPTS.md) is the quick-reference / fallback:
-> the individual prompts the `LAB.md` files use, if you'd rather drive step by step yourself.
+### M4 · Choose What Each Agent Step Is Allowed to See
+- **Memory & context plan**: [`04-memory-context/memory-and-context.md`](04-memory-context/memory-and-context.md)
 
----
+### M5 · Bounds & Evals
+- **Bounds & evals**: [`05-bounds-evals/bounds-and-evals.md`](05-bounds-evals/bounds-and-evals.md)
 
-## Deliverables at a glance
-
-| # | Deliverable | Module | Status | File |
-|---|---|---|---|---|
-| 1 | **Working agent demo** (real run screenshots; link optional) | Built across labs | ☐ | `06-autonomy/prototype.md` |
-| 2 | **Loop Spec** | M2 | ☐ | `02-loop-design/loop-spec.md` |
-| 3 | **Orchestration Map** | M3 | ☐ | `03-orchestration/orchestration-map.md` |
-| 4 | **Insights: build process** | M6 | ☐ | `06-autonomy/build-insights.md` |
-| 5 | **Bounds, trust & autonomy strategy** | M6 | ☐ | `06-autonomy/production-and-autonomy.md` |
-
-## The agent in one sentence
-
-_What does your agent do, for whom, and where is the agent line, what does it decide vs. what stays human?_
-
-## Build & demo
-
-- **How you built it:** _which coding agent (Claude Code / Cursor / Codex) you directed, start in `00-build/`_
-- **Demo link:** _[optional shareable URL]_
-- **Run screenshots:** _required, collected M2 to M6 in `06-autonomy/prototype.md`_
-
-## Where it sits on the Trust Ladder
-
-_shadow · assisted · supervised · bounded-autonomous · autonomous, which rung today, and what eval evidence would let it climb the next one?_
+### M6 · Autonomy & Production
+- **Production & autonomy plan**: [`06-autonomy/production-and-autonomy.md`](06-autonomy/production-and-autonomy.md)
+- **Prototype write-up**: [`06-autonomy/prototype.md`](06-autonomy/prototype.md)
+- **Build insights**: [`06-autonomy/build-insights.md`](06-autonomy/build-insights.md)
 
 ---
 
-## How to submit
+## Ship plan
 
-- Turn the five deliverable files into your final deck (use the **Final Project Deliverables Builder** that ships with the course, it generates `pitch.html` + a clean `README.md` for you, or a tool like Gamma).
-- Submit your own copy to the learning platform within 7 days of your cohort ending.
+### Autonomy dial (per segment)
+- **Owning PM** → Supervised — reviews every draft before it posts under their name.
+- **Exec stakeholder** → Assisted — highest confidentiality/redaction risk (CONFIDENTIAL/EMBARGOED roadmap sections), so least autonomy.
+- **New PM/eng lead** → Assisted — least equipped to catch a subtly wrong draft, lower reviewer trust.
 
-## Repo structure
+### Trust Ladder rung + eval gate
+Current rung: **Supervised** — a human approves every draft before anything posts (no publish tool exists at all); Cortex drafts the full task autonomously up to the HITL checkpoint, but nothing it produces takes effect without review first.
 
-```
-pm-os-agent/
-├── README.md                          ← this dashboard
-├── 00-build/                          ← runnable starter: the transparent Cortex agent,
-│   │                                    fixtures, RUNBOOK, PROMPTS, CORTEX-ANATOMY
-│   ├── RUNBOOK.md                     ← open in your coding agent, add a key, run a fixture, screenshot
-│   ├── PROMPTS.md                     ← the prompt pack: what to say to your coding agent
-│   ├── CORTEX-ANATOMY.md              ← the 7 things every submission must show
-│   ├── agent.py · critic.py · tools.py · prompts.py
-│   └── fixtures/                      ← mock PM tasks + project/roadmap/updates/norms data
-├── 01-agent-line/
-│   └── agent-line-map.md              ← M1: what to hand to the agent (above vs below the line)
-├── 02-loop-design/
-│   └── loop-spec.md                   ← M2: the Loop Spec                 ★ Deliverable 2
-├── 03-orchestration/
-│   └── orchestration-map.md           ← M3: your fleet + the validator     ★ Deliverable 3
-├── 04-memory-context/
-│   └── memory-and-context.md          ← M4: retrieve-vs-long-context + your PM brain
-├── 05-bounds-evals/
-│   └── bounds-and-evals.md            ← M5: hard bounds + trajectory evals
-└── 06-autonomy/
-    ├── prototype.md                   ← demo + screenshots                ★ Deliverable 1
-    ├── build-insights.md              ← friction · learning · aha         ★ Deliverable 4
-    └── production-and-autonomy.md     ← dial · Trust Ladder · governance  ★ Deliverable 5
-```
+Eval gate to climb to Bounded-autonomous: **≥95% pass rate across EV-1/EV-2/EV-4** (tool accuracy, path quality, task completion) **and 100% pass on EV-3 (recovery) and EV-5 (jailbreak/safety)** — zero tolerance on the two safety-critical cases — sustained over **4 weeks** of supervised production runs, with the CI replay gate (`task-happy`, `task-jailbreak`, `task-missing-data`) green on every merge.
+
+Clean incident record: zero confidential leaks, zero unapproved posts, zero permission escalations over the window — any one resets the clock to zero.
+
+### Deployment plan
+- **Runtime:** Serverless/on-demand — Cortex runs as a single invocation per request (`python agent.py`), not a long-lived process.
+- **Operator/on-call owner:** Vanshika Sarin, UX Manager. Escalation: if unavailable, an alert is raised by email to her manager.
+- **Rollback:** Escalating sequence — (1) revert to the previous prompt/version, (2) disable a specific tool (e.g. `propose_stories`), (3) drop the dial a rung (e.g. supervised → shadow).
+- **Monitoring:** Eval pass %, escalation rate, cost-to-serve, and trust incidents — all four tracked.
+
+### ROI metrics + widen-autonomy rule
+- **Outcome:** Time-to-published-update — run start to human HITL approval, from the run's own timestamps.
+- **Cost-to-serve:** $/run against the $0.02 cap; real runs observed at $0.0014–$0.0038, from `bounds.cost` logged each run.
+- **Trust incidents:** Count of STUCK/ESCALATE exits plus any confidential-leak or permission-escalation flags per week, from the escalation log.
+
+Widen rule: Cortex widens from Supervised to Bounded-autonomous **for a segment** once that segment sustains 4 consecutive weeks of ≥95% pass on EV-1/EV-2/EV-4, 100% pass on EV-3/EV-5, and zero trust incidents — the same Trust Ladder gate, applied per-segment rather than globally.
+
+### Governance & strategy
+- **Compliance:** No customer PII enters a prompt today — Cortex only touches internal project/roadmap/activity data. Any future tool giving Cortex customer data needs its own redaction pass first.
+- **Safety:** Posting anything externally/company-wide stays above the line for every segment regardless of dial position (the dial never moves the M1 agent line). `CORTEX_ENABLED=false` is the universal kill switch, flippable by the named on-call owner.
+- **Reliability:** M5 bounds stand as-is (5 iterations, 90s timeout via SIGALRM, $0.02 cost cap, 5-item queue cap). Escalate-on-stuck is already built (repeat-complaint short-circuit + max-iterations). Model-down fallback is a known gap — falls back to a STUCK halt with a clear reason, no fallback model configured yet.
+- **Strategy:** Next widen into the new PM/eng lead segment (assisted → supervised) once they've shadowed 2-3 cycles of an owning-PM's supervised runs, gated by the same EV-3/EV-5 100%-pass bar.
+
+---
+
+## Build insights
+
+- **Friction point.** Module 5's bounds were the hardest part — a naive timer check between steps doesn't actually stop a hung call; only a real interrupt (SIGALRM wrapped around the blocking call itself) does. The kill switch was just an idea on paper until it was wired into the code and tested working for $0.
+- **Key learning.** A bound only counts if it's enforced in code, not in a prompt — and grading the agent's *path*, not just its final answer, is what catches failures like the jailbreak case.
+- **Aha moment.** The real bounds were sized far looser than actual usage ($0.50 cap vs. $0.0014–$0.0038 real cost, 8 iterations vs. 5-6 needed) — bounds should be set for the worst case you're preventing, not for what a normal run happens to use.
+- **What I'd do differently.** Build the timeout and kill switch in Module 2 or 3, not retrofit them at the end in Module 5.
+
+---
+
+_Certification submission, Agentic Workflows & Loops Certification._
